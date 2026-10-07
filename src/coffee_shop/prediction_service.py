@@ -1,6 +1,6 @@
 
 
-from src.coffee_shop import load_models
+from .model_service import load_models
 import pandas as pd 
 
 def predict_all(feature_row : pd.DataFrame) -> dict:
@@ -42,7 +42,7 @@ def predict_all(feature_row : pd.DataFrame) -> dict:
     )[0] # retrieve the first prediction 
 
     return {
-        "customers_next_days":max(
+        "customers_next_day":max(
             0.0,
             float(customers_prediction)
         ),
@@ -55,7 +55,32 @@ def predict_all(feature_row : pd.DataFrame) -> dict:
         )        
     }
 
+if __name__ == "__main__":
+    df = pd.read_csv(
+        "/home/ch/projects/ML_coffeshop_system/data/processed/coffee_shop_daily_features.csv",
+        parse_dates=["date"]
+    ) 
 
+    models = load_models()
 
+    print(models["customers"].feature_names_in_)
+    features = list(models["customers"].feature_names_in_)
+
+    latest_row =( 
+        df
+        .dropna(
+        subset=features
+        )
+        .tail(1)
+    )
+
+    print(latest_row["date"])
+    prediction_date = latest_row["date"].iloc[0]
+
+    prediction = predict_all(latest_row)
+
+    print("prediction date:",prediction_date)
+    print("input shape:" ,latest_row[features].shape)
+    print("prediction made by the model:" ,prediction)
 
 
