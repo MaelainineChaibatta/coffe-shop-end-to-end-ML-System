@@ -1,6 +1,4 @@
-
-
-from pydantic import BaseModel
+from pydantic import BaseModel ,Field
 
 class PredictionRequest(BaseModel):
     features: dict[
@@ -13,7 +11,15 @@ class PredictionResponse(BaseModel):
     profit_next_7_days: float
     most_popular_coffee_next_7_days: str
 
-
+class DailyHistoryRequest(BaseModel):
+    daily_history: list[
+        dict[str,
+            str|int|float
+        ]
+    ]=Field(
+        ..., # make the daily history required 
+        min_length=30,
+    )
 
 
 
