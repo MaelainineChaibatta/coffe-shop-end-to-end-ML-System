@@ -1,8 +1,7 @@
-
-
 from fastapi import FastAPI ,HTTPException
 from .prediction_service import predict_all
-from .schemas import PredictionRequest ,PredictionResponse
+from .schemas import PredictionRequest ,PredictionResponse ,DailyHistoryRequest
+from .feature_service import build_latest_feature_row
 import pandas as pd 
 
 app =  FastAPI(
@@ -40,7 +39,26 @@ def predict(request:PredictionRequest):
             detail=str(error)
         ) from error        
 
+@app.post(
+    "/predict/from-history",
+    response_model=PredictionResponse
+)
+def predict_from_history(request:DailyHistoryRequest):
+    try:
+        history_df = pd.DataFrame(
+            request.daily_history
+        )
+        feature_row = build_latest_feature_row(history_df)
+        predictions = predict_all(feature_row)
 
+        return PredictionResponse(
+            **predictions          
+        )                # validate structure defined in schemas
+    except (TypeError ,ValueError) as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        ) from error
 
 
 
