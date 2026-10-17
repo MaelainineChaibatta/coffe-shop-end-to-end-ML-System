@@ -1,5 +1,6 @@
 import pandas as pd 
 from coffee_shop.aggregation_service import aggregate_day
+from coffee_shop.constants import COFFEE_COLUMNS
 
 daily_df = (
     pd.read_csv(
@@ -35,7 +36,14 @@ comparison_columns =  [
     "total_revenue",
     "total_cost",
     "total_profit",
-]
+    "day_of_week",
+    "is_weekend",
+    "temperature_c",
+    "weather_condition",
+    "is_holiday",
+    "is_promotion_day",
+    "promotion_type",
+] + COFFEE_COLUMNS
 
 reference_day = (
     daily_df
@@ -55,8 +63,8 @@ print("generated shape:" ,generated_day.shape)
 print("reference shape:" ,reference_day.shape)
 
 assert len(day_transactions) > 0
-assert generated_day.shape == (1 ,7)
-assert reference_day.shape ==(1 ,7)
+assert generated_day.shape == (1 ,29)
+assert reference_day.shape ==(1 ,29)
 
 pd.testing.assert_frame_equal(
     generated_day,
