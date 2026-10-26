@@ -108,6 +108,43 @@ class CoffeeShopSimulator():
         self.status = "ready"
 
 
+    def advance_hour(self) -> dict:
+        if self.current_hour > self.closing_hour:
+            raise ValueError("the current hour should not be greater than the closing hour")
+        
+        processed_hour = self.current_hour
+
+        hourly_mask = (
+            (self.transactions["date"] == self.current_date) 
+            &
+            (self.transactions["hour"] == processed_hour)
+        )
+
+        hourly_transactions = (
+            self.transactions
+            .loc[hourly_mask]
+            .copy()
+        )
+
+        self.current_day_transactions = pd.concat(
+            [
+                self.current_day_transactions,
+                hourly_transactions
+            ],
+            ignore_index=True
+        )
+
+        self.status = "running"
+        self.current_hour += 1
+
+        return {
+            "date":self.current_date,
+            "processed_hour":processed_hour,
+            "transactions_added":len(hourly_transactions),
+            "cumulative_transactions":len(self.current_day_transactions),
+            "next_hour":self.current_hour
+        }
+
 
 
         
