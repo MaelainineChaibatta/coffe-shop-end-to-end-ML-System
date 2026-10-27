@@ -144,6 +144,85 @@ class CoffeeShopSimulator():
             "cumulative_transactions":len(self.current_day_transactions),
             "next_hour":self.current_hour
         }
+    """
+    Calculate live business metrics using only the transactions
+    processed so far for the current simulated day
+    {
+    "date": "2023-02-01",
+    "next_hour_to_process": 9,
+    "status": "running",
+    "total_customers": 14,
+    "total_transactions": 15,
+    "total_items_sold": 39,
+    "total_revenue": 162.5,
+    "total_cost": 51.8,
+    "total_profit": 110.7,
+    "top_coffee": "Cappuccino",
+    "coffee_sales": {
+        "Cappuccino": 12,
+        "Caffè Latte": 10,
+        "Espresso": 8
+    }
+    }
+    """
+    def get_live_metrics(self) -> dict:
+        transactions = self.current_day_transactions
+
+        if transactions.empty:
+            return {
+                "date":self.current_date.date().isoformat(),
+                "next_hour_to_process":self.current_hour,
+                "status":self.status,
+                "total_customers":0,
+                "total_transactions":0,
+                "total_items_sold":0,
+                "total_revenue":0.0,
+                "total_cost":0.0,
+                "total_profit":0.0,
+                "top_coffee":None,
+                "coffee_sales":{}
+            }
+
+        coffee_totals = (
+            transactions
+            .groupby("coffee_type")["quantity"]
+            .sum()
+            .sort_values(ascending=False)
+        )
+        coffee_sales = {
+            str(coffee):str(quantity)
+            # items() : returns pairs of coffee names and quantities
+            for coffee, quantity in coffee_totals.items()
+        }
+        top_coffee =(
+            str(coffee_totals.index[0])
+            if not coffee_totals.empty
+            else None
+        ) 
+
+        return {
+            "date":self.current_date.date().isoformat(),
+            "next_hour_to_process":self.current_hour,
+            "status":self.status,
+            "total_customers":int(transactions["customer_id"].nunique()),
+            "total_transactions":int(transactions["transaction_id"].nunique()),
+            "total_items_sold":int(transactions["quantity"].sum()),
+            "total_revenue":float(transactions["order_revenue"].sum()),
+            "total_cost":float(transactions["order_cost"].sum()),
+            "total_profit":float(transactions["profit"].sum()),
+            "top_coffee":top_coffee,
+            "coffee_sales":coffee_sales,
+        }
+
+
+
+
+
+
+
+
+
+
 
 
 
