@@ -1,4 +1,6 @@
 import pandas as pd
+from .pipeline_service import process_closed_day
+
 
 class CoffeeShopSimulator():
 
@@ -190,12 +192,12 @@ class CoffeeShopSimulator():
             .sort_values(ascending=False)
         )
         coffee_sales = {
-            str(coffee):str(quantity)
+            str(coffee):int(quantity)
             # items() : returns pairs of coffee names and quantities
             for coffee, quantity in coffee_totals.items()
         }
         top_coffee =(
-            str(coffee_totals.index[0])
+            str(coffee_totals.index[0]) #.index : gives the coffee names:
             if not coffee_totals.empty
             else None
         ) 
@@ -214,6 +216,91 @@ class CoffeeShopSimulator():
             "coffee_sales":coffee_sales,
         }
 
+    def close_current_day(self) -> dict:
+
+        # no close before processing all hours
+        if self.current_hour <= self.closing_hour:
+            raise ValueError("can not close the day before all hurs are processed")
+
+        if self.current_day_transactions.empty:
+            raise ValueError("can not close the day with no data")
+        
+        # save current date before moving to the next day
+        closed_date = self.current_date
+
+        # pass data to the pipeline
+        result = process_closed_day(
+            daily_history=self.daily_history,
+            day_transactions=self.current_day_transactions
+        )
+
+        # Replace the old history with the history that now includes
+        # the day we just closed.
+        self.daily_history = result["updated_history"]
+
+        # Store the newest predictions so the API and UI can access them.
+        self.latest_predictions = result["predictions"]
+
+        # process_closed_day returns the summary as a one-row DataFrame.
+        # Convert that row into a normal dictionary.
+        daily_summary = (
+            result["daily_summary"]
+            .iloc[0]
+            .to_dict()
+        )
+
+        # Convert the summary values to basic Python values so they can
+        # later be returned safely by the API.
+        for column, value in daily_summary.items():
+            if isinstance(value ,pd.Timestamp):
+                daily_summary[column] = value.date().isoformat()
+            elif hasattr(value ,"item"):
+                daily_summary[column] = value.item()
+
+        # Search the raw transaction data for all dates after the day
+        # that was just closed.
+        future_dates = (
+            self.transactions
+            .loc[
+                self.transactions["date"] > closed_date, # select only rows respcting the condition
+                "date"
+            ]
+            .drop_duplicates()
+            .reset_index(drop=True)
+        )
+
+        # Clear the current-day buffer while preserving its columns.
+        self.current_day_transactions = (
+            self.current_day_transactions
+            .iloc[0:0] # select empty table
+            .copy()
+        )
+
+        if future_dates.empty:
+            # There is no more transaction data to simulate
+            next_date = None
+            self.status = "completed"
+        else:
+            # Select the earliest available date after the closed date.
+            next_date = future_dates.iloc[0] 
+
+            # Prepare the simulator for the next business day.
+            self.current_date = next_date
+            self.current_hour = self.opening_hour
+            self.status = "ready"
+
+        # Return a JSON-friendly description of what happened.
+        return {
+            "closed_date":closed_date.date().isoformat(),
+            "daily_summary":daily_summary,
+            "predictions":self.latest_predictions,
+            "next_date":(
+                next_date.date().isoformat()
+                if next_date is not None else None
+            ),
+            "status":self.status
+        }
+            
 
 
 
