@@ -1,24 +1,7 @@
 import pandas as pd
 import numpy as np 
 from .model_service import load_models
-
-COFFEE_COLUMNS = [
-    "Affogato",
-    "Americano",
-    "Caffè Latte",
-    "Caffè Mocha",
-    "Café au Lait",
-    "Cappuccino",
-    "Cold Brew",
-    "Cortado",
-    "Espresso",
-    "Flat White",
-    "Frappé",
-    "Iced Coffee",
-    "Irish Coffee",
-    "Macchiato",
-    "Turkish Coffee"
-]
+from .constants import COFFEE_COLUMNS
 
 REFERENCE_DATE = pd.Timestamp("2023-01-01")
 """

@@ -1,13 +1,18 @@
-from fastapi import FastAPI ,HTTPException
+from fastapi import FastAPI, HTTPException
 from .prediction_service import predict_all
-from .schemas import PredictionRequest ,PredictionResponse ,DailyHistoryRequest
+from .schemas import PredictionRequest, PredictionResponse, DailyHistoryRequest
 from .feature_service import build_latest_feature_row
-import pandas as pd 
+from .database_routes import router as database_router
+from .simulation_routes import router as simulation_router
+import pandas as pd
 
 app =  FastAPI(
     title="Coffee shop prediction API",
-    version="1.0.0"
+    version="1.1.0"
 )
+
+app.include_router(database_router)
+app.include_router(simulation_router)
 
 @app.get("/health")
 def health_check():

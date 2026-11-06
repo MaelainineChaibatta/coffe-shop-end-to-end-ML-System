@@ -266,6 +266,7 @@ class CoffeeShopSimulator():
                 "date"
             ]
             .drop_duplicates()
+            .sort_values()
             .reset_index(drop=True)
         )
 
@@ -300,6 +301,9 @@ class CoffeeShopSimulator():
             ),
             "status":self.status
         }
+
+
+    
             
 
 
