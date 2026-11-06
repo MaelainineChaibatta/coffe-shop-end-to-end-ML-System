@@ -1,0 +1,99 @@
+# -----------------------------------------------------------------------------
+# Secrets and machine-specific configuration
+# -----------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+
+# Local cloud/Codex configuration may contain credentials or machine state.
+.aws/
+.gcloud/
+.codex/
+.agents/
+
+# -----------------------------------------------------------------------------
+# Python caches, environments and test output
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.venv/
+venv/
+env/
+*.egg-info/
+build/
+dist/
+
+# -----------------------------------------------------------------------------
+# Jupyter-generated files
+# -----------------------------------------------------------------------------
+.ipynb_checkpoints/
+
+# -----------------------------------------------------------------------------
+# Local MLflow tracking database and generated artifact store
+# Models and experiments belong in MLflow/model storage, not normal Git history.
+# -----------------------------------------------------------------------------
+mlflow.db
+mlruns/
+**/mlruns/
+
+# -----------------------------------------------------------------------------
+# Local databases, PostgreSQL runtime state and application output
+# -----------------------------------------------------------------------------
+*.db
+*.sqlite
+*.sqlite3
+.postgres-data/
+.postgres-log
+*.log
+*.pid
+logs/
+
+# -----------------------------------------------------------------------------
+# React/Node dependencies and generated build output
+# -----------------------------------------------------------------------------
+node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# -----------------------------------------------------------------------------
+# Editors and operating-system files
+# -----------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# -----------------------------------------------------------------------------
+# Temporary local files
+# -----------------------------------------------------------------------------
+.cache/
+tmp/
+temp/
+/text.txt
+
