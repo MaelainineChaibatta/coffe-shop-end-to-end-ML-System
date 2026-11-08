@@ -361,4 +361,191 @@ assert state_after_first_tick["status"] == "running"
 
 print("first 15min simulation tick passed...")
 
+# ------------------------------------------------------------------
+# 19. Continue running ticks until the first day closes
+# ------------------------------------------------------------------
+
+# The first 15-minute tick was already processed earlier.
+# Start the daily transaction counter with the number of transactions
+# inserted during that first tick.
+
+total_inserted_transactions = first_tick_result["transactions_inserted"]
+# This variable will hold the result of the tick that closes the day.
+# It starts as None because the day has not closed yet.
+closing_tick_result = None 
+
+# Run at most 60 additional ticks.
+# The simulation advances by 15 virtual minutes per tick.
+# The current time is 07:15 and the day closes at 20:00, so 60 ticks
+# are more than enough.
+#
+for tick_number in range(60):
+    tick_result = worker.run_tick()
+    # Add the number of transactions generated during this tick to
+    # the complete-day transaction counter.
+    total_inserted_transactions += tick_result["transactions_inserted"]
+    # The final tick of the day returns day_closed=True.
+    if tick_result["day_closed"] is True:
+        closing_tick_result = tick_result
+        break
+
+# ------------------------------------------------------------------
+# 20. Confirm that the day successfully closed
+# ------------------------------------------------------------------
+assert closing_tick_result is not None
+assert closing_tick_result["day_closed"] is True 
+# close_result contains the output from DatabaseDayOrchestrator:
+# - closed_date
+# - daily_summary
+# - predictions
+close_result = closing_tick_result["close_result"]
+assert close_result is not None
+# The closed date is returned as an ISO string, for example:
+# "2026-08-19".
+assert close_result["closed_date"] == expected_first_date.isoformat()
+# ------------------------------------------------------------------
+# 21. Validate the final simulated interval
+# ------------------------------------------------------------------
+# The configured closing_hour is 19.
+# This means the coffee shop accepts transactions during hour 19 and
+# reaches its closing boundary at 20:00.
+expected_closing_time = datetime.combine(
+    expected_first_date,
+    time(hour=20)
+)
+# The final tick should finish exactly at the closing boundary.
+assert (
+    closing_tick_result["processed_to"]
+    == expected_closing_time
+)
+# ------------------------------------------------------------------
+# 22. Validate all transactions from the completed day
+# ------------------------------------------------------------------
+# Read all transactions stored for the simulated date.
+complete_day_transactions = (
+    repository.get_transactions_for_date(
+        expected_first_date
+    )
+)
+# A completed coffee-shop day must contain transactions.
+assert total_inserted_transactions > 0
+# The number of database rows must equal the total number reported by
+# every worker tick, including the first 07:00–07:15 tick.
+assert len(complete_day_transactions) == total_inserted_transactions
+# Every transaction ID for the completed day should remain unique.
+assert complete_day_transactions["transaction_id"].is_unique
+# ------------------------------------------------------------------
+# 23. Validate the new daily summary
+# ------------------------------------------------------------------
+# Before generating this day, the database contained 40 historical
+# summaries.
+# Closing the generated day should add exactly one new summary.
+history_after_close = repository.get_daily_history()
+assert len(history_after_close) == 41
+# The newly inserted summary should be the final chronological row.
+latest_summary = history_after_close.iloc[-1]
+assert(
+    pd.to_datetime(latest_summary["date"]).date()
+    == expected_first_date
+)
+# Confirm that this date exists exactly once in the daily history.
+#
+# This protects the system from accidentally inserting the same
+# completed day more than once.
+history_dates=(
+    pd.to_datetime(history_after_close["date"])
+    .dt.date
+)
+assert(
+    history_dates
+    == expected_first_date
+).sum() == 1
+# A completed business day should contain positive business totals.
+assert latest_summary["total_transactions"] > 0
+assert latest_summary["total_customers"] > 0
+assert latest_summary["total_items_sold"] > 0
+assert latest_summary["total_revenue"] > 0
+assert latest_summary["total_profit"] > 0
+# The summary returned directly by the orchestrator should also belong
+# to the expected completed date.
+assert close_result["daily_summary"]["date"] == expected_first_date.isoformat()
+# ------------------------------------------------------------------
+# 24. Validate the saved ML prediction
+# ------------------------------------------------------------------
+# The end-of-day orchestrator should have:
+#
+# 1. Built the daily summary.
+# 2. Generated model features.
+# 3. Loaded the three production models.
+# 4. Generated predictions.
+# 5. Stored the predictions in the database.
+latest_prediction = repository.get_latest_prediction()
+assert latest_prediction is not None
+# The prediction must belong to the day that just closed.
+assert latest_prediction["as_of_date"] == expected_first_date
+# These are the three prediction outputs required by the project.
+prediction_columns = [
+    "customers_next_day",
+    "profit_next_7_days",
+    "most_popular_coffee_next_7_days",
+]
+# Confirm that every prediction exists and is not missing.
+for prediction_column in prediction_columns:
+    assert prediction_column in latest_prediction
+    assert latest_prediction[prediction_column] is not None
+
+# The predictions returned by close_day() should match the predictions
+# persisted in the database.
+for prediction_column in prediction_columns:
+    assert (
+        close_result["predictions"][prediction_column]
+        == latest_prediction[prediction_column]
+    )
+# ------------------------------------------------------------------
+# 25. Validate the transition to the next virtual day
+# ------------------------------------------------------------------
+
+# After closing the first generated day, the worker should automatically
+# move to the following calendar day.
+expected_next_date = (
+    expected_first_date
+    + timedelta(days=1)
+)
+# Every new simulated business day begins at the configured opening
+# hour, which is 07:00.
+expected_next_start = datetime.combine(
+    expected_next_date,
+    time(hour=7)
+)
+# Read the new state from the database.
+state_after_close = repository.get_simulation_state()
+assert state_after_close is not None
+# The virtual clock should now point to the next day at 07:00.
+assert(
+    state_after_close["current_datetime"]
+    == expected_next_start
+)
+# The worker remains running so it can immediately process the next
+# simulated day.
+assert state_after_close["status"] == "running"
+# Turbo configuration should remain unchanged.
+assert state_after_close["tick_seconds"] == 0.5
+assert state_after_close["virtual_minutes_per_tick"] == 15
+
+# ------------------------------------------------------------------
+# 26. Confirm that the next day has not generated data yet
+# ------------------------------------------------------------------
+# The virtual clock has moved to the next date, but no tick has been
+# processed for that day yet.
+next_day_transactions = (
+    repository.get_transactions_for_date(
+        expected_next_date
+    )
+)
+assert next_day_transactions.empty
+print("first complete simulated day passed...")
+
+
+
+
 
