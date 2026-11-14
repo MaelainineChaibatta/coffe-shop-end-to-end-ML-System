@@ -5,6 +5,8 @@ This first part does not run the simulation yet. It creates a temporary
 database, inserts historical data and prepares all required services.
 
 """
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 import numpy as np 
 from pathlib import Path
 import pandas as pd
@@ -18,6 +20,11 @@ from coffee_shop.generator_worker import PeriodicGeneratorWorker
 from coffee_shop.repository import CoffeeShopRepository
 from coffee_shop.synthetic_generator import SyntheticTransactionGenerator
 from datetime import datetime ,time ,timedelta
+from fastapi.testclient import TestClient 
+from coffee_shop.api import app 
+from coffee_shop.api_dependencies import get_repository 
+
+
 
 # __file__ is the current test script.
 # parents[1] moves from scripts/ to the project root directory.
@@ -46,8 +53,14 @@ daily_df = pd.read_csv(
 # ------------------------------------------------------------------
 # ":memory:" means SQLite creates the database inside memory.
 # It disappears automatically after this script finishes.
-engine = create_database_engine(
-    "sqlite+pysqlite:///:memory:"
+# StaticPool forces every session and TestClient thread to reuse the
+# same in-memory SQLite connection and therefore the same test data.
+engine = create_engine(
+    "sqlite+pysqlite:///:memory:",
+    connect_args={
+        "check_same_thread": False,
+    },
+    poolclass=StaticPool,
 )
 
 # Read the SQLAlchemy table classes and create their tables
@@ -544,6 +557,380 @@ next_day_transactions = (
 )
 assert next_day_transactions.empty
 print("first complete simulated day passed...")
+
+# Keep a record of every generated date.
+generated_dates = [expected_first_date]
+# Day offsets 1 and 2 represent the next two days.
+for day_offset in range(1 ,3):
+    expected_day = (
+        expected_first_date
+        +timedelta(days=day_offset)
+    )
+    day_transaction_count = 0
+    day_closing_result = None
+    for tick_number in range(60):
+        tick_result = worker.run_tick()
+        day_transaction_count += tick_result[
+            "transactions_inserted"
+        ]
+        if tick_result["day_closed"] is True:
+            day_closing_result  = tick_result
+            break
+
+    assert day_closing_result  is not None
+    assert day_closing_result ["day_closed"] is True 
+    close_result = day_closing_result ["close_result"]
+    assert close_result["closed_date"] == expected_day.isoformat()
+    assert day_transaction_count > 0
+    # --------------------------------------------------------------
+    # Validate transactions stored for the current day
+    # --------------------------------------------------------------
+    day_transactions = (
+        repository.get_transactions_for_date(
+            expected_day
+        )
+    )
+    # The database row count must match the total number reported by
+    # all worker ticks for this day.
+    assert len(day_transactions) == day_transaction_count
+    # The completed day must not have an empty transaction table.
+    assert not day_transactions.empty
+    # Transaction identifiers must remain unique within this day.
+    assert day_transactions["transaction_id"].is_unique
+    # Convert the transaction dates to standard Python date objects.
+    transaction_dates = (
+        pd.to_datetime(day_transactions["date"])
+        .dt.date
+    )
+    # Every transaction should belong to the current expected date.
+    assert (transaction_dates == expected_day).all()
+    # --------------------------------------------------------------
+    # Validate the growing daily history
+    # --------------------------------------------------------------
+    history = repository.get_daily_history()
+    # History sizes should be:
+    #
+    # First generated day:  40 + 1 = 41
+    # Second generated day: 40 + 2 = 42
+    # Third generated day:  40 + 3 = 43
+    #
+    # Since day_offset is 1 for the second day and 2 for the third,
+    # adding one converts the offset into the number of generated days.
+    expected_history_length = (
+        40
+        +day_offset
+        +1
+    )
+    assert len(history) == expected_history_length
+    # The newest history row should represent the day that just closed.
+    latest_summary = history.iloc[-1]
+    assert (
+        pd.to_datetime(latest_summary["date"]).date()
+        == expected_day
+    )
+    # Confirm that the important daily business totals are positive.
+    assert latest_summary["total_transactions"] > 0
+    assert latest_summary["total_customers"] > 0
+    assert latest_summary["total_items_sold"] > 0
+    assert latest_summary["total_revenue"] > 0
+    assert latest_summary["total_profit"] > 0
+
+    # --------------------------------------------------------------
+    # Validate the newest model prediction
+    # --------------------------------------------------------------
+    latest_prediction = repository.get_latest_prediction()
+    assert latest_prediction is not None
+    # The newest prediction must belong to the day that just closed.
+    assert latest_prediction["as_of_date"] == expected_day
+    # Confirm that all three model outputs exist and contain values.
+    for prediction_column in prediction_columns:
+        assert prediction_column in latest_prediction
+        assert (
+            latest_prediction[prediction_column]
+            is not None
+        )
+    # Confirm that the predictions returned by the orchestrator are
+    # the same predictions persisted in the database.
+    for prediction_column in prediction_columns:
+        assert (
+            close_result["predictions"][prediction_column]
+            == latest_prediction[prediction_column]
+        )
+    # --------------------------------------------------------------
+    # Validate the transition to the following day
+    # --------------------------------------------------------------
+    # Every new simulated day should begin at 07:00.
+    expected_following_date = (
+        expected_day
+        + timedelta(days=1)
+    )
+    expected_following_start = datetime.combine(
+        expected_following_date,
+        time(hour=7),
+    )
+    current_state = repository.get_simulation_state()
+    assert current_state is not None
+    # After closing a day, the worker should automatically move to the
+    # next date at the opening hour.
+    assert current_state["current_datetime"] == expected_following_start
+    # The worker remains active between simulated days.
+    assert current_state["status"] == "running"
+    # Turbo timing should remain unchanged.
+    assert current_state["tick_seconds"] == 0.5 
+    assert current_state["virtual_minutes_per_tick"] == 15 
+    # No transaction should exist for the following day yet because
+    # its first tick has not been processed.
+    following_day_transactions = (
+        repository.get_transactions_for_date(expected_following_date)
+    )
+    assert following_day_transactions.empty
+    # Store this completed date for the final multi-day checks.
+    generated_dates.append(expected_day)
+# ------------------------------------------------------------------
+# 28. Validate the complete three-day result
+# ------------------------------------------------------------------
+
+# The database should now contain:
+#
+# 40 historical days + 3 generated days = 43 daily summaries.
+final_history = repository.get_daily_history()
+assert len(final_history) == 43
+# We should have recorded exactly three generated dates.
+assert len(generated_dates) == 3
+# Converting the list to a set removes duplicates.
+# If the set still contains three dates, all generated dates are unique.
+assert len(set(generated_dates)) == 3
+# The dates should already appear from earliest to latest.
+assert generated_dates == sorted(generated_dates)
+# ------------------------------------------------------------------
+# 29. Confirm that every generated date has transactions
+# ------------------------------------------------------------------
+for generated_date in generated_dates:
+    generated_day_transactions = (
+        repository.get_transactions_for_date(generated_date)
+    )
+    assert not generated_day_transactions.empty
+    # Every generated day should maintain unique transaction IDs.
+    assert generated_day_transactions["transaction_id"].is_unique
+# ------------------------------------------------------------------
+# 30. Validate the final prediction
+# ------------------------------------------------------------------
+final_prediction = repository.get_latest_prediction()
+assert final_prediction is not None
+# The third generated day is two days after the first generated day.
+expected_third_day = (
+    expected_first_date
+    +timedelta(days=2)
+)
+assert final_prediction["as_of_date"] == expected_third_day
+# Confirm that the final prediction still contains every model output.
+for prediction_column in prediction_columns:
+    assert prediction_column in final_prediction
+    assert final_prediction[prediction_column] is not None
+# ------------------------------------------------------------------
+# 31. Validate the worker's final position
+# ------------------------------------------------------------------
+# After completing three generated days, the worker should be ready
+# to begin the fourth generated day.
+expected_fourth_day_start = datetime.combine(
+    expected_first_date + timedelta(days=3),
+    time(hour=7)
+)
+final_state = repository.get_simulation_state()
+assert final_state is not None
+# The virtual clock should be positioned on day four at 07:00.
+assert final_state["current_datetime"] == expected_fourth_day_start
+assert final_state["status"] == "running" 
+# The automatic Turbo configuration should still be active.
+assert final_state["tick_seconds"] == 0.5
+assert final_state["virtual_minutes_per_tick"] == 15
+
+print("three consecutive simulated days passed...")
+# ------------------------------------------------------------------
+# 32. Connect FastAPI to the integration-test repository
+# ------------------------------------------------------------------
+
+# Normally, FastAPI calls get_repository(), which returns a repository
+# connected to the real PostgreSQL database.
+#
+# During this test, we want the API to use our temporary SQLite
+# repository containing the three generated days.
+#
+# FastAPI dependency_overrides allows us to replace the normal
+# repository dependency temporarily.
+app.dependency_overrides[get_repository] = (
+    lambda:repository
+)
+try:
+    # TestClient allows us to call FastAPI endpoints without starting
+    # a real Uvicorn web server.
+    #
+    # Requests still pass through:
+    # - FastAPI routing
+    # - dependency injection
+    # - endpoint functions
+    # - Pydantic response validation
+    # - JSON serialization
+    with TestClient(app) as client:
+        # ----------------------------------------------------------
+        # 33. Test the basic API health endpoint
+        # ----------------------------------------------------------
+        health_response = client.get("/health")
+        # HTTP 200 means the API is running correctly.
+        assert health_response.status_code == 200 
+        # ----------------------------------------------------------
+        # 34. Test database connectivity through the API
+        # ----------------------------------------------------------
+        database_response = client.get("/health/database")
+        assert database_response.status_code == 200 
+        # Convert the JSON HTTP response into a Python dictionary.
+        database_payload = database_response.json()
+        assert database_payload["status"] == "healthy"
+        assert database_payload["database"] == "available"
+         # ----------------------------------------------------------
+        # 35. Test the daily-summary endpoint
+        # ----------------------------------------------------------
+        # Request only the three newest completed days.
+        summaries_response = client.get(
+            "/daily-summaries",
+            params={"limit":3}
+        )
+        assert summaries_response.status_code == 200
+        summaries_payload = summaries_response.json()
+        # The API should return exactly three summaries.
+        assert len(summaries_payload) == 3
+        # API dates are serialized into ISO strings such as:
+        #
+        # "2026-08-19"
+        expected_generated_date_strings = [
+            generated_date.isoformat()
+            for generated_date in generated_dates
+        ]
+        returned_summary_dates = [
+            summary["date"]
+            for summary in summaries_payload
+        ]
+        # The three API dates should match the three dates generated by
+        # the simulation, in chronological order.
+        assert returned_summary_dates == expected_generated_date_strings
+        # Confirm that every returned summary includes useful business
+        # values and the 15 coffee-sales totals.
+        for summary in summaries_payload:
+            assert summary["total_transactions"] > 0
+            assert summary["total_customers"] > 0
+            assert summary["total_revenue"] > 0
+            assert summary["total_profit"] > 0
+            assert "coffee_sales" in summary
+            assert len(summary["coffee_sales"]) == 15
+        # ----------------------------------------------------------
+        # 36. Test the latest-prediction endpoint
+        # ----------------------------------------------------------
+        prediction_response = client.get("/predictions/latest")
+        assert prediction_response.status_code == 200
+        prediction_payload = prediction_response.json()
+        # The newest prediction should belong to the third generated
+        # day.
+        assert prediction_payload["as_of_date"] == expected_third_day.isoformat()                
+        # Confirm that the API returns all three model outputs.
+        for prediction_column in prediction_payload:
+            assert prediction_column in prediction_payload
+            assert prediction_payload[prediction_column] is not None
+        # ----------------------------------------------------------
+        # 37. Test the recent-transactions endpoint
+        # ----------------------------------------------------------
+        # Ask the API for no more than ten recent transactions.
+        transactions_response = client.get(
+            "/transactions/recent",
+            params={"limit":10}
+        )
+        assert transactions_response.status_code == 200 
+        transactions_payload = transactions_response.json()
+        # The database contains generated transactions, so the response
+        # must not be empty.
+        assert len(transactions_payload) > 0
+        # The endpoint must respect the requested maximum limit.
+        assert len(transactions_payload) <= 10
+        # Confirm that important transaction fields are serialized.
+        required_transaction_fields = [
+            "transaction_id",
+            "customer_id",
+            "date",
+            "coffee_type",
+            "quantity",
+            "order_revenue",
+            "order_cost",
+            "profit",
+        ]
+        for transaction in transactions_payload:
+            for required_field in required_transaction_fields:
+                assert required_field in transaction
+        # ----------------------------------------------------------
+        # 38. Test the simulation-status endpoint
+        # ----------------------------------------------------------
+        status_response = client.get("/simulation/status") 
+        assert status_response.status_code == 200
+        status_payload = status_response.json()
+        # The worker should still be running after completing three
+        # generated days.
+        assert status_payload["status"] == "running"
+        # FastAPI serializes datetime values into ISO strings such as:
+        #
+        # "2026-08-22T07:00:00"
+        assert status_payload["current_datetime"] == expected_fourth_day_start.isoformat()
+        # Confirm that Turbo configuration remains active.
+        assert status_payload["tick_seconds"] == 0.5
+        assert status_payload["virtual_minutes_per_tick"] == 15 
+        assert status_payload["opening_hour"] == 7
+        assert status_payload["closing_hour"] == 19
+        assert status_payload["last_error"] is None
+        # ----------------------------------------------------------
+        # 39. Test the live-metrics endpoint
+        # ----------------------------------------------------------
+        metrics_response = client.get("/metrics/live")
+        assert metrics_response.status_code == 200 
+        metrics_payload = metrics_response.json()
+        # The worker has moved to the fourth generated day.
+        assert metrics_payload["date"] == (
+            expected_fourth_day_start
+            .date()
+            .isoformat()
+        )
+        assert metrics_payload["simulation_status"] == "running"
+        # No tick has been processed for day four yet.
+        #
+        # Therefore, all live business totals should currently be zero.
+        assert metrics_payload["total_transactions"] == 0
+        assert metrics_payload["total_customers"] == 0
+        assert metrics_payload["total_items_sold"] == 0
+        assert metrics_payload["total_revenue"] == 0
+        assert metrics_payload["total_cost"] == 0
+        assert metrics_payload["total_profit"] == 0
+        assert metrics_payload["top_coffee"] is None
+        assert metrics_payload["coffee_sales"] == {}
+    # ------------------------------------------------------------------
+    # 40. Remove the temporary FastAPI dependency override
+    # ------------------------------------------------------------------
+finally:
+    # This cleanup always runs, including when an assertion fails.
+    #
+    # Removing the override prevents this temporary repository from
+    # affecting another API test in the same Python process.
+    app.dependency_overrides.pop(
+        get_repository,
+        None
+    )
+
+print("database-backed api integration passed...")
+
+
+
+
+
+
+
+
+
+
 
 
 
