@@ -1,0 +1,66 @@
+# Use a small official Python image.
+FROM python:3.11-slim 
+
+# Python will:
+# 1. not create __pycache__ files;
+# 2. immediately send logs to the Docker console;
+# 3. find the coffee_shop package inside /app/src.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \ 
+    PYTHONPATH= /app/src 
+
+# All following commands run from /app inside the image.
+WORKDIR /app 
+
+# Create a normal Linux user.
+# Running the application as root inside a container is discouraged.
+RUN addgroup --system appgroup \
+    && adduser --system --ingroup appgroup appuser 
+
+COPY requirements.txt ./requirements.txt 
+
+# Install the Python dependencies.
+RUN pip install --upgrade pip \
+    && pip install --requirement requirements.txt
+
+# Copy the Python application package.
+COPY src ./src 
+
+# Alembic will be needed later to migrate the PostgreSQL database.
+
+COPY alembic ./alembic 
+COPY alembic.ini ./alembic.ini 
+
+# Copy the saved model files.
+COPY models ./models 
+
+# Give the application user ownership of the project files.
+RUN chown -R appuser:appgroup /app 
+
+# Stop using the root user.
+USER appuser 
+
+# Document the port used by FastAPI.
+EXPOSE 8000 
+
+# Check whether the API is responding.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health' ,timeout=3)" || exit 1 
+
+# Start FastAPI when a container is created from this image.
+CMD ["uvicorn" ,"coffee_shop.api:app" ,"--host" ,"0.0.0.0" ,"--port" ,"8000"]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
