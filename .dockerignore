@@ -1,0 +1,76 @@
+# Git metadata
+.git/
+.gitignore
+
+# Secrets must never be copied into an image
+.env
+.env.*
+!.env.example
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Node dependencies and generated frontend
+frontend/node_modules/
+frontend/dist/
+
+# Local databases and runtime state
+*.db
+*.sqlite
+*.sqlite3
+.postgres-data/
+.postgres-log
+*.log
+*.pid
+
+# Local MLflow state
+mlruns/
+
+# Notebooks and reports are not required by the running API
+notebooks/
+reports/
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Temporary files
+tmp/
+temp/
+.cache/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
