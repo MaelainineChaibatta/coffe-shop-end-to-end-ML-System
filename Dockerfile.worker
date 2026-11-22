@@ -1,0 +1,60 @@
+# Use the same Python version as the API and local project.
+FROM python:3.11-slim 
+
+# Configure Python inside the container.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app/src
+
+# Application directory inside the image.
+WORKDIR /app 
+
+# Create a non-root user for security.
+RUN addgroup --system appgroup \
+    && adduser --system --ingroup appgroup appuser
+
+# Copy dependencie
+COPY requirements.txt ./requirements.txt 
+
+# Install the project dependencies.
+RUN pip install --upgrade pip \
+    && pip install --requirement requirements.txt
+
+# Copy the application source code.
+COPY src ./src
+# Copy only the worker script required by this container.
+COPY scripts/run_generator_worker.py ./scripts/run_generator_worker.py 
+# The generator uses the historical raw transactions as its reference.
+COPY data/raw/coffee_shop_transactions.csv \
+    ./data/raw/coffee_shop_transactions.csv
+
+# Give the non-root user access to the application files.
+RUN chown -R appuser:appgroup /app
+
+# Run the worker without root privileges.
+USER appuser 
+
+# Start the generator and automatically put the simulation in running mode.
+CMD ["python" ,"scripts/run_generator_worker.py" ,"--start"]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
