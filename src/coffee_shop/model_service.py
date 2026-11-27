@@ -1,10 +1,9 @@
-
-
 import mlflow
 from pathlib import Path
 import os 
 from typing import Any
 from functools import lru_cache
+import joblib
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2] # find the main dir
 
@@ -27,6 +26,24 @@ MODELS_URIS = {
     ),
 }
 
+# Production model files copied into Docker images.
+LOCAL_MODEL_PATHS = {
+    "customers": (
+        PROJECT_ROOT
+        / "models"
+        / "customer_next_day_ridge_prod.joblib"
+    ),
+    "profit": (
+        PROJECT_ROOT
+        / "models"
+        / "profit_next_7_days_ridge_prod.joblib"
+    ),
+    "coffee": (
+        PROJECT_ROOT
+        / "models"
+        / "popular_coffee_model_prod.joblib"
+    ),
+}
 
 def configure_mlflow() -> str:
     """
@@ -76,19 +93,31 @@ def validate_feature_contract(
 @lru_cache(maxsize=1)
 def load_models()->dict[str ,Any]:
     """
-    Load the champion version of all three registered
-    production models.
+    Load the three production models.
 
-    The cache prevents models from being loaded again
-    for every API request.
+    MODEL_SOURCE=mlflow:
+        Load champion models from the MLflow registry.
+
+    MODEL_SOURCE=joblib:
+        Load exported production files. This is used in Docker.
     """
-    configure_mlflow()
+    model_source = os.getenv(
+        "MODEL_SOURCE",
+        "mlflow",
+    ).strip().lower()
 
-    models = {
-        model_name : mlflow.sklearn.load_model(model_uri)
-        for model_name ,model_uri in MODELS_URIS.items()
-    }
-
+    if model_source == "mlflow":
+        configure_mlflow()
+        models = {
+            model_name:mlflow.sklearn.load_modell(model_uri)
+            for model_name, model_uri in MODELS_URIS.items()
+        }
+    elif model_source == "joblib":
+        models = load_joblib_models()
+    else:
+        raise ValueError(
+            "MODEL_SOURCE must be either mlflow or joblib"
+        )
     feature_columns = validate_feature_contract(models)
 
     if len(feature_columns) != 56 :
@@ -98,3 +127,31 @@ def load_models()->dict[str ,Any]:
         )
 
     return models
+
+def load_joblib_models()->dict[str ,Any]:
+    missing_paths = [
+        str(model_path)
+        for model_path in LOCAL_MODEL_PATHS.values()
+        if not model_path.exists()
+    ]
+    if missing_paths:
+        raise FileNotFoundError(
+            "production model files are missing: "
+            +", ".join(missing_paths)
+        )
+
+    return {
+        model_name:joblib.load(model_path)
+        for model_name ,model_path in LOCAL_MODEL_PATHS.items()
+    }
+
+
+
+
+
+
+
+
+
+
+
