@@ -1,0 +1,28 @@
+# Dependencies are installed inside Docker.
+node_modules/
+
+# Local production build.
+dist/
+
+# Test-generated files.
+coverage/
+
+# Local environment files.
+.env
+.env.*
+!.env.example
+
+# TypeScript caches.
+*.tsbuildinfo
+
+# Logs.
+*.log
+npm-debug.log*
+
+# Editor files.
+.vscode/
+.idea/
+
+# Operating-system files.
+.DS_Store
+Thumbs.db
