@@ -23,11 +23,15 @@ RUN pip install --upgrade pip \
 
 # Copy the application source code.
 COPY src ./src
+
 # Copy only the worker script required by this container.
 COPY scripts/run_generator_worker.py ./scripts/run_generator_worker.py 
 # The generator uses the historical raw transactions as its reference.
 COPY data/raw/coffee_shop_transactions.csv \
     ./data/raw/coffee_shop_transactions.csv
+
+# Models used to generate predictions when a day closes.
+COPY models ./models
 
 # Give the non-root user access to the application files.
 RUN chown -R appuser:appgroup /app

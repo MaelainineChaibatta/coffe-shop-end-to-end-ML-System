@@ -1,25 +1,144 @@
 services:
+
+  # -------------------------------------------------------
+  # PostgreSQL database
+  # -------------------------------------------------------
   postgres:
     image: postgres:18-alpine
-    container_name: coffee-shop-postgres
+
     restart: unless-stopped
+
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_DOCKER_PORT:-55433}:5432"
+
     volumes:
-      - coffee_shop_postgres_data:/var/lib/postgresql/data
+      - coffee_shop_postgres_data:/var/lib/postgresql
+
     healthcheck:
       test:
-        - CMD-SHELL
-        - pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"
+        ]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
 
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # One-time Alembic database migration
+  # -------------------------------------------------------
+  migrate:
+    image: coffee-shop-api:local
+
+    environment:
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+
+    command:
+      [
+        "python",
+        "scripts/init_database.py"
+      ]
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    restart: "no"
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # FastAPI backend
+  # -------------------------------------------------------
+  api:
+    image: coffee-shop-api:local
+
+    restart: unless-stopped
+
+    environment:
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+      MODEL_SOURCE: joblib
+
+    ports:
+      - "8000:8000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # Synthetic transaction generator
+  # -------------------------------------------------------
+  worker:
+    image: coffee-shop-worker:local
+
+    restart: unless-stopped
+
+    environment:
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+
+      MODEL_SOURCE: joblib
+
+      SIMULATION_TICK_SECONDS: 0.5
+      SIMULATION_MINUTES_PER_TICK: 15
+      SIMULATION_OPENING_HOUR: 7
+      SIMULATION_CLOSING_HOUR: 19
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # React dashboard served by Nginx
+  # -------------------------------------------------------
+  dashboard:
+    image: coffee-shop-dashboard:local
+
+    restart: unless-stopped
+
+    ports:
+      - "3000:80"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    networks:
+      - coffee_shop_network
+
+
+# Persistent data survives container restarts.
 volumes:
   coffee_shop_postgres_data:
 
+
+# Private network used for container communication.
+networks:
+  coffee_shop_network:
+    driver: bridge
