@@ -5,6 +5,7 @@ from .feature_service import build_latest_feature_row
 from .database_routes import router as database_router
 from .simulation_routes import router as simulation_router
 import pandas as pd
+from .monitoring import build_metrics_response
 
 app =  FastAPI(
     title="Coffee shop prediction API",
@@ -19,7 +20,20 @@ def health_check():
     return {
         "status": "healthy"
     }
-    
+
+@app.get(
+    "/metrics",
+    include_in_schema=False
+)
+def metrics():
+    """
+    Expose application metrics for Prometheus.
+
+    Prometheus will periodically call this endpoint and collect
+    the measurements returned by the Prometheus Python client.
+    """
+    return build_metrics_response()
+
 @app.post(
     "/predict", 
     response_model = PredictionResponse # define the expected API response structure
