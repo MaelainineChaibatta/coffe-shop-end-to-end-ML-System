@@ -47,6 +47,40 @@ HTTP_REQUEST_DURATION_SECONDS = Histogram(
     ]
 )
 
+# ------------------------------------------------------------------
+# ML prediction counter
+# ------------------------------------------------------------------
+# This Counter records how many predictions each model performs.
+#
+# Labels:
+# - model_name: customers, profit or coffee
+# - status: success or error
+MODEL_PREDICTION_TOTAL = Counter(
+    name="coffee_shop_model_predictions_total",
+    documentation=(
+        "total number of predictions performed by each production model"
+    ),
+    labelnames=[
+        "model_name",
+        "status"
+    ]
+)
+
+# ------------------------------------------------------------------
+# ML inference-duration histogram
+# ------------------------------------------------------------------
+# This Histogram measures how many seconds each model needs
+# to produce one prediction.
+MODEL_PREDICTION_DURATION_SECONDS = Histogram(
+    name="coffee_shop_model_prediction_duration_seconds",
+    documentation=(
+        "time spent generating predictions with each model"
+    ),
+    labelnames=[
+        "model_name"
+    ]
+)
+
 def record_http_request(
         *, # means reespect the order of params
         method:str,
@@ -82,6 +116,38 @@ def record_http_request(
     HTTP_REQUEST_DURATION_SECONDS.labels(
         method=method,
         path=path,
+    ).observe(duration_seconds)
+
+def record_model_prediction(
+    *,
+    model_name:str,
+    status:str,
+    duration_seconds:float
+)->None:
+    
+    """
+    Record the result and duration of one model prediction.
+
+    Parameters
+    ----------
+    model_name
+        Internal model name: customers, profit or coffee.
+
+    status
+        Prediction result: success or error.
+
+    duration_seconds
+        Number of seconds the model needed to generate its prediction.
+    """
+    # Increase the prediction counter for this model and status.
+    MODEL_PREDICTION_TOTAL.labels(
+        model_name=model_name,
+        status=status
+    ).inc()
+
+    # Add the prediction duration to this model's histogram.
+    MODEL_PREDICTION_DURATION_SECONDS.labels(
+        model_name=model_name,
     ).observe(duration_seconds)
 
 def build_metrics_response()-> Response:
