@@ -1,7 +1,45 @@
-
-
+from time import perf_counter
+from typing import Any
+import pandas as pd
 from .model_service import load_models
-import pandas as pd 
+from .monitoring import record_model_prediction
+
+def _predict_with_monitoring(
+    *,
+    model_name:str,
+    model:Any,
+    model_input:pd.DataFrame,
+)->Any:
+    """
+    Run one model and record its Prometheus metrics.
+
+    This helper records:
+
+    - Whether prediction succeeded or failed.
+    - How long prediction took.
+
+    The leading underscore in the function name means that this
+    function is intended for internal use inside this module.
+    """
+    # Start a high-precision timer immediately before prediction.
+    start_time = perf_counter()
+    status = "error"
+    try:
+        # Scikit-learn returns an array because it can predict
+        # multiple rows. We supplied one row, so take element zero.
+        prediction = model.predict(model_input)[0]
+        status = "success"
+
+        return prediction
+    
+    finally:
+        duration_seconds = perf_counter()-start_time
+
+        record_model_prediction(
+            model_name=model_name,
+            status=status,
+            duration_seconds=duration_seconds
+        )
 
 def predict_all(feature_row : pd.DataFrame) -> dict:
     models = load_models()
@@ -29,17 +67,23 @@ def predict_all(feature_row : pd.DataFrame) -> dict:
 
     model_input = feature_row[expected_features]
 
-    customers_prediction = models["customers"].predict(
-        model_input
-    )[0] # retrieve the first prediction 
+    customers_prediction = _predict_with_monitoring(
+        model_name="customers",
+        model=models["customers"],
+        model_input=model_input
+    )
 
-    profit_prediction = models["profit"].predict(
-        model_input
-    )[0] # retrieve the first prediction 
+    profit_prediction =  _predict_with_monitoring(
+        model_name="profit",
+        model=models["profit"],
+        model_input=model_input
+    )
 
-    coffee_prediction = models["coffee"].predict(
-        model_input
-    )[0] # retrieve the first prediction 
+    coffee_prediction =  _predict_with_monitoring(
+        model_name="coffee",
+        model=models["coffee"],
+        model_input=model_input
+    )
 
     return {
         "customers_next_day":max(
