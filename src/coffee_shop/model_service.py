@@ -109,7 +109,7 @@ def load_models()->dict[str ,Any]:
     if model_source == "mlflow":
         configure_mlflow()
         models = {
-            model_name:mlflow.sklearn.load_modell(model_uri)
+            model_name:mlflow.sklearn.load_model(model_uri)
             for model_name, model_uri in MODELS_URIS.items()
         }
     elif model_source == "joblib":
