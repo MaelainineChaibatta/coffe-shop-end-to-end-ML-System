@@ -11,6 +11,7 @@ from prometheus_client import (
     generate_latest ,
     Counter,
     Histogram,
+    Gauge
 )
 
 # ------------------------------------------------------------------
@@ -81,6 +82,63 @@ MODEL_PREDICTION_DURATION_SECONDS = Histogram(
     ]
 )
 
+# ------------------------------------------------------------------
+# Worker tick counter
+# ------------------------------------------------------------------
+# A tick is one execution cycle of the simulation worker.
+#
+# Possible statuses:
+# - success: the worker successfully processed a running simulation.
+# - skipped: the simulation was paused, so no data was generated.
+# - error: the worker encountered an exception.
+
+WORKER_TICKS_TOTAL = Counter(
+    name="coffee_shop_worker_ticks_total",
+    documentation="Total number of simulation worker ticks",
+    labelnames=[
+        "status"
+    ]
+)
+# ------------------------------------------------------------------
+# Worker tick duration
+# ------------------------------------------------------------------
+# Measures how long each worker cycle takes.
+WORKER_TICKS_DURATION_SECONDS = Histogram(
+    name="coffee_shop_worker_tick_duration_seconds",
+    documentation="Time spent processing simulation worker ticks",
+    labelnames=[
+        "status"
+    ]
+)
+# ------------------------------------------------------------------
+# Generated transaction counter
+# ------------------------------------------------------------------
+# This increases by the number of transactions inserted during
+# each successful simulation tick.
+GENERATED_TRANSACTIONS_TOTAL = Counter(
+    name="coffee_shop_generated_transactions_total",
+    documentation="Total number of coffee-shop transactions generated"
+)
+# ------------------------------------------------------------------
+# Completed simulated days
+# ------------------------------------------------------------------
+# This increases when a complete virtual business day closes.
+SIMULATED_DAYS_COMPLETED_TOTAL  = Counter(
+    name="coffee_shop_simulated_days_completed_total",
+    documentation="Total number of completed simulated coffee-shop days"
+)
+# ------------------------------------------------------------------
+# Latest successful worker activity
+# ------------------------------------------------------------------
+# This Gauge stores a Unix timestamp representing the time of the
+# latest successful worker tick.
+#
+# Grafana can later alert us if this value becomes too old.
+WORKER_LAST_SUCCESS_TIMESTAMP_SECONDS  = Gauge(
+    name="coffee_shop_worker_latest_success_timestamp_seconds",
+    documentation="Unix timestamp of the latest successful worker tick"
+)
+
 def record_http_request(
         *, # means reespect the order of params
         method:str,
@@ -149,6 +207,51 @@ def record_model_prediction(
     MODEL_PREDICTION_DURATION_SECONDS.labels(
         model_name=model_name,
     ).observe(duration_seconds)
+
+def record_worker_tick(
+    *,
+    status:str,
+    duration_seconds:float,
+    transactions_inserted:int=0,
+    day_closed:bool=False
+)->None:
+    """
+    Record the operational result of one worker tick.
+
+    Parameters
+    ----------
+    status
+        Result of the tick: success, skipped or error.
+
+    duration_seconds
+        Number of seconds required to process the tick.
+
+    transactions_inserted
+        Number of synthetic transactions saved during this tick.
+
+    day_closed
+        True when this tick completed an entire simulated day.
+    """
+    # Every attempted tick increments the counter.
+    WORKER_TICKS_TOTAL.labels(
+        status=status
+    ).inc()
+
+    # Record how long this tick required.
+    WORKER_TICKS_DURATION_SECONDS.labels(
+        status=status
+    ).observe(duration_seconds)
+
+    if status == "success":
+        # Add the number of newly generated transactions.
+        GENERATED_TRANSACTIONS_TOTAL.inc(
+            transactions_inserted
+        )
+        # Save the current real-world Unix timestamp
+        WORKER_LAST_SUCCESS_TIMESTAMP_SECONDS.set_to_current_time()
+
+        if day_closed:
+            SIMULATED_DAYS_COMPLETED_TOTAL.inc()
 
 def build_metrics_response()-> Response:
     """
