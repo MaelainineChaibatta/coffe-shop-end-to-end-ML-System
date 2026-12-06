@@ -12,7 +12,7 @@ from typing import Any
 from .database_orchestrator import DatabaseDayOrchestrator
 from .repository import CoffeeShopRepository
 from .synthetic_generator import SyntheticTransactionGenerator
-
+from .monitoring import record_worker_tick
 
 LOGGER = logging.getLogger(__name__)
 
@@ -160,24 +160,61 @@ class PeriodicGeneratorWorker:
         }
 
     def run_forever(self, stop_event: Event | None = None) -> None:
-        """Run until the process receives a stop event or is interrupted."""
+        """
+        Run simulation ticks until the worker is stopped.
+        Every cycle is measured using Prometheus metrics.
+        """
         stopper = stop_event or Event()
+
         self.initialize_state()
+
         LOGGER.info("Synthetic transaction worker is ready")
 
         while not stopper.is_set():
             state = self.repository.get_simulation_state()
             delay = float(state["tick_seconds"]) if state else 2.0
+
+            start_time = time.perf_counter()
+
             try:
                 result = self.run_tick()
+                # When the simulation is running, this is a productive
+                # successful tick. Otherwise, it was intentionally skipped.
+                if result["status"] == "running":
+                    metric_status = "success"
+                else:
+                    metric_status = "skipped"
+
+                duration_seconds = time.perf_counter()-start_time    
+
+                record_worker_tick(
+                    status=metric_status,
+                    duration_seconds=duration_seconds,
+                    transactions_inserted=result["transactions_inserted"],
+                    day_closed=result["day_closed"]
+                )
+
                 LOGGER.info("Generator tick: %s", result)
+
             except Exception as error:
+                # Record the failed tick before stopping the worker.
+                duration_seconds = time.perf_counter()-start_time 
+
+                record_worker_tick(
+                    status="error",
+                    duration_seconds=duration_seconds,
+                    transactions_inserted=0,
+                    day_closed=False
+                )
+
                 LOGGER.exception("Generator worker failed")
+
                 if self.repository.get_simulation_state() is not None:
                     self.repository.update_simulation_state(
                         status="error",
                         last_error=str(error)[:500],
                     )
                 raise
+            
             stopper.wait(delay)
 
