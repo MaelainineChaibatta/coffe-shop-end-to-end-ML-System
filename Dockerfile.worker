@@ -36,6 +36,8 @@ COPY models ./models
 # Give the non-root user access to the application files.
 RUN chown -R appuser:appgroup /app
 
+EXPOSE 8001
+
 # Run the worker without root privileges.
 USER appuser 
 
