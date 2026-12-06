@@ -102,6 +102,11 @@ services:
       SIMULATION_MINUTES_PER_TICK: 15
       SIMULATION_OPENING_HOUR: 7
       SIMULATION_CLOSING_HOUR: 19
+    
+      WORKER_METRICS_PORT: 8001
+      
+    ports: 
+      - "8001:8001"
 
     depends_on:
       postgres:
