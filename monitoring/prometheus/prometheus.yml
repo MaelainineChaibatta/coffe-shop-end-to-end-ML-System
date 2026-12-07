@@ -5,45 +5,59 @@ global:
   # Prometheus will collect metrics from every configured
   # target once every five seconds.
   scrape_interval: 5s
+
   # Stop waiting if one target does not respond within
-  # four seconds.  
+  # four seconds.
   scrape_timeout: 4s
-  # Evaluate future alerting rules every five seconds.  
+
+  # Evaluate future alerting rules every five seconds.
   evaluation_interval: 5s
+
+
 # ---------------------------------------------------------
 # Services that Prometheus should monitor
 # ---------------------------------------------------------
-scrap_configs:
+scrape_configs:
+
   # -------------------------------------------------------
   # Prometheus monitors itself
   # -------------------------------------------------------
   - job_name: "prometheus"
-  static_configs:
-    - targets:
-      - "prometheus:9090"
+
+    static_configs:
+      - targets:
+          - "prometheus:9090"
+
+
   # -------------------------------------------------------
   # FastAPI monitoring
   # -------------------------------------------------------
   - job_name: "coffee-shop-api"
-  # Endpoint exposed by our FastAPI application.
-  metrics_path: "/metrics"
-  static_configs:
-    # `api` is the Docker Compose service name.
-    #
-    # Docker's private DNS translates `api` into the
-    # API container's internal IP address.
-    - targets:
-      - "api:8000"
+
+    # Endpoint exposed by our FastAPI application.
+    metrics_path: "/metrics"
+
+    static_configs:
+      - targets:
+          # `api` is the Docker Compose service name.
+          #
+          # Docker's private DNS translates `api` into the
+          # API container's internal IP address.
+          - "api:8000"
+
+
   # -------------------------------------------------------
   # Simulation worker monitoring
   # -------------------------------------------------------
   - job_name: "coffee-shop-worker"
-  # Endpoint created by start_http_server().
-  metrics_path: "/metrics"
-  static_configs:
-    - targets:
-    # `worker` is the Docker Compose service name.
-      - "worker:8001"
+
+    # Endpoint created by start_http_server().
+    metrics_path: "/metrics"
+
+    static_configs:
+      - targets:
+          # `worker` is the Docker Compose service name.
+          - "worker:8001"
 
 
 
