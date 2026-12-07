@@ -106,7 +106,7 @@ services:
       WORKER_METRICS_PORT: 8001
       
     ports: 
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
 
     depends_on:
       postgres:
@@ -136,12 +136,46 @@ services:
 
     networks:
       - coffee_shop_network
+  # -------------------------------------------------------
+  # Prometheus metrics collection and time-series storage
+  # -------------------------------------------------------  
+  prometheus:
+    # Pin the version so development and cloud deployment
+    # use the same Prometheus release.
+    image: prom/prometheus:v3.13.6-distroless
+    restart: unless-stopped
+    command: 
+      # Location of our configuration inside the container.
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      # Location where collected time-series data is stored
+      - "--storage.tsdb.path=/prometheus"
+      # Keep local metrics for three days.
+      - "--storage.tsdb.retention.time=3d"
+    ports:
+      # Bind only to this computer's localhost.
+      #
+      # This lets us open the Prometheus interface locally,
+      # while avoiding unnecessary public network exposure.
+      - "127.0.0.1:9090:9090"
+    volumes:
+      # Mount the configuration as read-only.
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # Store collected metrics in a persistent Docker volume.
+      - coffee_shop_prometheus_data:/prometheus
+    depends_on:
+      # Wait until the API passes its health check.
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_started
 
+    networks:
+      - coffee_shop_network
 
 # Persistent data survives container restarts.
 volumes:
   coffee_shop_postgres_data:
-
+  coffee_shop_prometheus_data: 
 
 # Private network used for container communication.
 networks:
