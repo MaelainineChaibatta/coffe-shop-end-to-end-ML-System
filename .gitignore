@@ -97,3 +97,6 @@ tmp/
 temp/
 /text.txt
 
+# Local and cloud deployment secrets
+/secrets/*
+!/secrets/.gitkeep
