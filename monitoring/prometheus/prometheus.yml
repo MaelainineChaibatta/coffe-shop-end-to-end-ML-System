@@ -13,6 +13,13 @@ global:
   # Evaluate future alerting rules every five seconds.
   evaluation_interval: 5s
 
+  # These labels are added to all metrics sent by this Prometheus.
+  #
+  # They let Grafana distinguish local laptop metrics from the
+  # future GCP deployment.
+  external_labels:
+    project: "coffee-shop-predictive-system"
+    environment: "local"
 
 # ---------------------------------------------------------
 # Services that Prometheus should monitor
@@ -59,7 +66,12 @@ scrape_configs:
           # `worker` is the Docker Compose service name.
           - "worker:8001"
 
-
+remote_write:
+- name: "grafana-cloud"
+  url: https://prometheus-prod-77-prod-us-east-6.grafana.net/api/prom/push
+  basic_auth:
+    username: 3849333
+    password_file: "/run/secrets/grafana_cloud_api_token"
 
 
 

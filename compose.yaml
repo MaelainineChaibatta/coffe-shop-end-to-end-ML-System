@@ -162,6 +162,10 @@ services:
       - ./monitoring/prometheus:/etc/prometheus:ro
       # Store collected metrics in a persistent Docker volume.
       - coffee_shop_prometheus_data:/prometheus
+    secrets:
+    # Docker mounts it inside the container as:
+    # /run/secrets/grafana_cloud_api_token
+      - grafana_cloud_api_token
     depends_on:
       # Wait until the API passes its health check.
       api:
@@ -181,3 +185,7 @@ volumes:
 networks:
   coffee_shop_network:
     driver: bridge
+
+secrets:
+  grafana_cloud_api_token:
+    file: ./secrets/grafana_cloud_api_token
