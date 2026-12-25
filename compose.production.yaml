@@ -1,0 +1,221 @@
+name: coffee-shop-production
+
+
+services:
+
+  # -------------------------------------------------------
+  # PostgreSQL database
+  # -------------------------------------------------------
+  postgres:
+    image: postgres:18-alpine
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    # PostgreSQL is intentionally not published to the internet.
+    # Other containers reach it using postgres:5432.
+    volumes:
+      - coffee_shop_postgres_data:/var/lib/postgresql
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # One-time database initialization and migration
+  # -------------------------------------------------------
+  migrate:
+    image: ${COFFEE_REGISTRY_PREFIX}/coffee-shop-api:${COFFEE_IMAGE_TAG}
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+
+    command:
+      [
+        "python",
+        "scripts/init_database.py"
+      ]
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    restart: "no"
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # FastAPI backend
+  # -------------------------------------------------------
+  api:
+    image: ${COFFEE_REGISTRY_PREFIX}/coffee-shop-api:${COFFEE_IMAGE_TAG}
+
+    restart: unless-stopped
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      MODEL_SOURCE: joblib
+
+    # The API is reachable locally on the VM for diagnostics.
+    # It is not exposed through the VM's public network interface.
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # Synthetic transaction worker
+  # -------------------------------------------------------
+  worker:
+    image: ${COFFEE_REGISTRY_PREFIX}/coffee-shop-worker:${COFFEE_IMAGE_TAG}
+
+    restart: unless-stopped
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      MODEL_SOURCE: joblib
+
+      SIMULATION_TICK_SECONDS: ${SIMULATION_TICK_SECONDS}
+      SIMULATION_MINUTES_PER_TICK: ${SIMULATION_MINUTES_PER_TICK}
+      SIMULATION_OPENING_HOUR: ${SIMULATION_OPENING_HOUR}
+      SIMULATION_CLOSING_HOUR: ${SIMULATION_CLOSING_HOUR}
+
+      WORKER_METRICS_PORT: 8001
+
+    # Port 8001 remains inside the private Docker network.
+    # Prometheus can access it, but internet users cannot.
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # React dashboard served by Nginx
+  # -------------------------------------------------------
+  dashboard:
+    image: ${COFFEE_REGISTRY_PREFIX}/coffee-shop-dashboard:${COFFEE_IMAGE_TAG}
+
+    restart: unless-stopped
+
+    # This is the only application service exposed publicly.
+    ports:
+      - "80:80"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    networks:
+      - coffee_shop_network
+
+
+  # -------------------------------------------------------
+  # Prometheus monitoring collector
+  # -------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v3.13.6-distroless
+
+    restart: unless-stopped
+
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=3d"
+
+    # Prometheus is reachable only from inside the VM.
+    ports:
+      - "127.0.0.1:9090:9090"
+
+    volumes:
+      - ./monitoring/prometheus-production:/etc/prometheus:ro
+      - coffee_shop_prometheus_data:/prometheus
+
+    secrets:
+      - grafana_cloud_api_token
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+      worker:
+        condition: service_started
+
+    networks:
+      - coffee_shop_network
+
+
+volumes:
+  # Database information survives container restarts.
+  coffee_shop_postgres_data:
+
+  # Recent Prometheus data survives container restarts.
+  coffee_shop_prometheus_data:
+
+
+networks:
+  # Private network used for container-to-container communication.
+  coffee_shop_network:
+    driver: bridge
+
+
+secrets:
+  # The file is mounted inside Prometheus under /run/secrets/.
+  grafana_cloud_api_token:
+    file: ./secrets/grafana_cloud_api_token
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
